@@ -38,8 +38,8 @@ logs/           watch.log（滚动 2MB × 4）
 ## 安装
 
 ```bash
-git clone https://github.com/shushi2012/steampy.git
-cd steampy
+git clone https://github.com/shushi2012/steampy-cdkey-watcher.git
+cd steampy-cdkey-watcher
 pip install -r requirements.txt
 ```
 
