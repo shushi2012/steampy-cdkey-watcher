@@ -1,0 +1,35 @@
+# SteamPY 国区 CDKey 价格监控配置
+# 复制为 config.yaml 后填写真实值。
+
+steampy:
+  # 浏览器登录 steampy.com 后，F12 → Application → Cookies → https://steampy.com
+  # 复制 accessToken 的值。失效后脚本会发邮件提醒你更新。
+  access_token: "在这里粘贴 accessToken"
+
+  # 轮询间隔（秒），建议 >= 30
+  interval_seconds: 30
+
+  # 单次请求超时（秒）
+  request_timeout: 15
+
+  # 每个游戏请求之间的随机抖动，降低被限流的概率
+  request_jitter_ms: [300, 800]
+
+mail:
+  smtp_host: smtp.qq.com
+  smtp_port: 465          # 465 = SSL；587 = STARTTLS
+  user: you@qq.com
+  # QQ/163 邮箱这里是「授权码」，不是登录密码
+  password: "邮箱授权码"
+  to: you@qq.com
+
+# 要盯的游戏。appid 是 Steam App ID（商店页 URL 里的数字）。
+# 注意：同一个 appid 常对应「本体」「豪华版」「预购奖励版」多个商品，
+# 程序会自动选 basicFlag=1 的本体，不会盯成贵一截的豪华版。
+games:
+  - appid: 1245620
+    name: ELDEN RING
+    target: 130
+  - appid: 730
+    name: CS2
+    target: 55

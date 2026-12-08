@@ -1,0 +1,24 @@
+# 个人信息与本地状态（绝不提交）
+config.yaml
+data/
+debug/
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 数据库与日志（防手滑）
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
+.DS_Store
