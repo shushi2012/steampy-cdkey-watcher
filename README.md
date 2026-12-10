@@ -70,8 +70,33 @@ cp config.example.yaml config.yaml     # Windows CMD 用 copy
 games:
   - appid: 1245620      # Steam App ID，商店页 URL 里那串数字
     name: ELDEN RING    # 仅用于邮件展示
+    edition: standard   # 版本，可省略（默认 standard）
     target: 130         # 到手价 ≤ 130 就提醒
 ```
+
+`edition` 指定监控哪个版本：
+
+| 值 | 含义 |
+|---|---|
+| `standard` | 游戏本体（默认，不写就是它） |
+| `deluxe` | 豪华版 / 终极版等加价版本 |
+| `other` | 其他衍生版（如「预购奖励」版，原价与本体相同但内容不同） |
+
+**同一个 appid 可以写多条**，分别盯不同版本、各设各的目标价：
+
+```yaml
+games:
+  - appid: 1245620
+    name: ELDEN RING
+    edition: standard
+    target: 130
+  - appid: 1245620
+    name: ELDEN RING
+    edition: deluxe
+    target: 180
+```
+
+同一 appid 的同一版本只能写一次，重复会报配置错误。
 
 ## 使用
 
@@ -104,10 +129,11 @@ python -m steampy_watch once
 ### ④ 查历史价格
 
 ```bash
-python -m steampy_watch history                  # 全部游戏，默认最近 30 天
-python -m steampy_watch history 1245620          # 只看一个游戏
+python -m steampy_watch history                        # 全部，默认最近 30 天
+python -m steampy_watch history 1245620                # 某游戏的所有版本
+python -m steampy_watch history 1245620 deluxe         # 某游戏的指定版本
 python -m steampy_watch history 1245620 --days 14
-python -m steampy_watch history --days 0         # 全部历史，不限天数
+python -m steampy_watch history --days 0               # 全部历史
 ```
 
 输出示例（数据攒够多天后会显示逐日走势，条越短越便宜）：
@@ -149,7 +175,7 @@ start_hidden.bat    # 后台无窗口
 
 | 闸门 | 规则 | 为什么 |
 |---|---|---|
-| 版本 | 自动选 `basicFlag=1` 的本体 | 同一 appid 会返回「本体/豪华版/预购奖励版」，选错会盯成贵一截的版本 |
+| 版本 | 按配置的 `edition` 精确选取 | 同一 appid 会返回「本体/豪华版/预购奖励版」，选错会盯成贵一截的版本 |
 | 价格 | 明细最低挂牌价 ≤ target | 下单页 `lastAmount = data.keyPrice`，这就是实付价 |
 | 库存 | 最低价那一档有货 | 过滤无货钓鱼挂单 |
 | 连续确认 | 连续 2 轮都满足 | 过滤瞬时抖动 |
@@ -159,8 +185,19 @@ start_hidden.bat    # 后台无窗口
 
 **1. 同一 appid 对应多个商品**
 
-某个 appid 可能返回多条：`游戏名 豪华版` 和 `游戏名`，价格差一截。
-取第一条会盯错版本。代码按 `basicFlag` 区分：`"1"` 是本体，`"0"` 是豪华版/预购奖励版。
+某个 appid 可能返回 4 条：`游戏名 豪华版 (预购奖励)`、`游戏名 豪华版`、`游戏名(预购奖励)`、`游戏名`，
+价格各不相同。取第一条会盯错版本。
+
+站点**没有**「是否豪华版」的布尔字段，只能靠两个信号推断：
+
+| 判定 | 依据 |
+|---|---|
+| 本体 | `basicFlag == "1"` |
+| 豪华版 | `basicFlag == "0"` 且 `oriPrice` 高于本体原价 |
+| 其他衍生版 | `basicFlag == "0"` 且 `oriPrice` 等于本体原价（如预购奖励版） |
+
+判定逻辑在 `api.py` 的 `classify_editions()`。用 `edition` 配置项选择要盯哪个版本，
+同一 appid 的不同版本可以同时监控，历史数据和提醒冷却各自独立。
 
 **2. 列表接口的 `keyPrice` 是占位值**
 

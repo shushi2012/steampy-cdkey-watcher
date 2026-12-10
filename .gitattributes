@@ -1,0 +1,9 @@
+# 统一换行符：仓库内一律 LF，检出到 Windows 时由 git 自动处理
+* text=auto eol=lf
+
+# Windows 批处理必须保持 CRLF，否则 cmd 解析异常
+*.bat text eol=crlf
+
+# 二进制
+*.db binary
+*.png binary

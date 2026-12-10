@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import config as cfgmod
-from .api import ApiError, AuthError, Client, Quote
+from .api import EDITION_LABELS, ApiError, AuthError, Client, Quote
 from .notify import Mailer, Tray, price_alert_body, problem_body
 from .store import Store
 
@@ -34,6 +34,7 @@ class Hit:
     week_low: Optional[float]
     all_low: Optional[float]
     url: str
+    edition: str = "standard"
     steam_low: Optional[float] = None
 
 
@@ -119,12 +120,14 @@ class Engine:
             if self._stop:
                 break
             try:
-                quote = self.client.quote(game.appid, fallback_name=game.name)
+                quote = self.client.quote(
+                    game.appid, fallback_name=game.name, edition=game.edition
+                )
             except AuthError as exc:
                 self._on_auth_error(str(exc))
                 return hits
             except ApiError as exc:
-                self._on_game_error(game.appid, str(exc))
+                self._on_game_error(game.appid, game.edition, str(exc))
                 continue
 
             hit = self._handle_quote(game, quote)
@@ -163,9 +166,11 @@ class Engine:
             price=quote.price,
             stock=quote.stock,
             raw=json.dumps(quote.raw, ensure_ascii=False)[:4000],
+            edition=game.edition,
         )
         self.store.save_state(
             game.appid,
+            game.edition,
             game_id=quote.game_id,
             last_price=quote.price,
             last_stock=quote.stock,
@@ -178,13 +183,13 @@ class Engine:
             return None
 
         satisfied = quote.price <= game.target and quote.ok
-        st = self.store.get_state(game.appid)
+        st = self.store.get_state(game.appid, game.edition)
         consecutive = int(st.get("consecutive") or 0)
         consecutive = consecutive + 1 if satisfied else 0
-        self.store.save_state(game.appid, consecutive=consecutive)
+        self.store.save_state(game.appid, game.edition, consecutive=consecutive)
 
         # 本地统计到的 CDKey 最低价（含本轮），与触发口径一致：排除无货挂单
-        rec_low, _ = self.store.record_low(game.appid)
+        rec_low, _ = self.store.record_low(game.appid, game.edition)
         log.info(
             "%s：¥%.2f（目标 ¥%.2f，库存 %s）%s%s",
             game.label,
@@ -207,11 +212,12 @@ class Engine:
             log.info("%s：在冷却期内且未创新低，跳过提醒", game.label)
             return None
 
-        week_low = self.store.lowest_since(game.appid, now - WEEK)
-        all_low = self.store.lowest_ever(game.appid)
+        week_low = self.store.lowest_since(game.appid, now - WEEK, game.edition)
+        all_low = self.store.lowest_ever(game.appid, game.edition)
         hit = Hit(
             name=quote.name or game.label,
             appid=game.appid,
+            edition=game.edition,
             price=quote.price,
             target=game.target,
             stock=quote.stock,
@@ -223,11 +229,17 @@ class Engine:
         self._alert(hit)
         self.store.save_state(
             game.appid,
+            game.edition,
             last_alert_ts=now,
             last_alert_price=quote.price,
             consecutive=0,
         )
-        self.store.add_event("alert", game.appid, f"¥{quote.price:.2f} <= ¥{game.target:.2f}")
+        self.store.add_event(
+            "alert",
+            game.appid,
+            f"¥{quote.price:.2f} <= ¥{game.target:.2f}",
+            game.edition,
+        )
         return hit
 
     # ---- 提醒 ----
@@ -243,6 +255,7 @@ class Engine:
             all_low=hit.all_low,
             url=hit.url,
             steam_low=hit.steam_low,
+            edition_label=EDITION_LABELS.get(hit.edition, ""),
         )
         self.mailer.send(subject, text, html_body)
         self.tray.notify(f"{hit.name} 已到价", f"¥{hit.price:.2f} ≤ ¥{hit.target:.2f}")
@@ -264,11 +277,11 @@ class Engine:
             key="auth_error",
         )
 
-    def _on_game_error(self, appid: int, detail: str) -> None:
+    def _on_game_error(self, appid: int, edition: str, detail: str) -> None:
         self._fail_streak += 1
-        self.store.save_state(appid, last_error=detail)
-        self.store.add_event("api_error", appid, detail)
-        log.warning("appid %s 本轮失败：%s", appid, detail)
+        self.store.save_state(appid, edition, last_error=detail)
+        self.store.add_event("api_error", appid, detail, edition)
+        log.warning("appid %s [%s] 本轮失败：%s", appid, edition, detail)
         if self._fail_streak >= 3:
             self.tray.set_status(f"连续 {self._fail_streak} 次失败", "error")
             self._send_problem_once(

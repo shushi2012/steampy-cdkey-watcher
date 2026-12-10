@@ -8,6 +8,8 @@ from typing import Any
 
 from ruamel.yaml import YAML
 
+from .api import EDITION_STANDARD, EDITIONS
+
 
 class ConfigError(Exception):
     """配置文件内容不合法。"""
@@ -18,10 +20,25 @@ class Game:
     appid: int
     target: float
     name: str = ""
+    edition: str = "standard"   # standard / deluxe / other
 
     @property
     def label(self) -> str:
-        return self.name or f"appid {self.appid}"
+        base = self.name or f"appid {self.appid}"
+        if self.edition == "standard":
+            return base
+        from .api import EDITION_LABELS
+
+        label = EDITION_LABELS.get(self.edition, self.edition)
+        # 名字里已经含「豪华版」之类字样时不再重复拼接
+        if label in base:
+            return base
+        return f"{base}（{label}）"
+
+    @property
+    def key(self) -> str:
+        """唯一标识：同一 appid 的不同版本是不同的监控对象。"""
+        return f"{self.appid}:{self.edition}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -89,7 +106,7 @@ def load(path: Path) -> Config:
     )
 
     games: list[Game] = []
-    seen: set[int] = set()
+    seen: set[str] = set()
     for idx, item in enumerate(raw.get("games") or [], start=1):
         if not isinstance(item, dict):
             raise ConfigError(f"games 第 {idx} 项不是键值对")
@@ -100,10 +117,26 @@ def load(path: Path) -> Config:
             raise ConfigError(f"games 第 {idx} 项 appid/target 必须是数字：{exc}") from exc
         if target <= 0:
             raise ConfigError(f"games 第 {idx} 项 target 必须大于 0")
-        if appid in seen:
-            raise ConfigError(f"appid {appid} 重复配置")
-        seen.add(appid)
-        games.append(Game(appid=appid, target=target, name=str(item.get("name") or "")))
+
+        edition = str(item.get("edition") or EDITION_STANDARD).strip().lower()
+        if edition not in EDITIONS:
+            raise ConfigError(
+                f"games 第 {idx} 项 edition 必须是 {'/'.join(EDITIONS)} 之一，实际是 {edition!r}"
+            )
+
+        game = Game(
+            appid=appid,
+            target=target,
+            name=str(item.get("name") or ""),
+            edition=edition,
+        )
+        if game.key in seen:
+            raise ConfigError(
+                f"appid {appid} 的 {edition} 版本重复配置（同一 appid 的不同版本可以并存，"
+                f"但同一版本只能写一次）"
+            )
+        seen.add(game.key)
+        games.append(game)
 
     if not games:
         raise ConfigError("games 至少配置一个游戏")

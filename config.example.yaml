@@ -24,12 +24,26 @@ mail:
   to: you@qq.com
 
 # 要盯的游戏。appid 是 Steam App ID（商店页 URL 里的数字）。
-# 注意：同一个 appid 常对应「本体」「豪华版」「预购奖励版」多个商品，
-# 程序会自动选 basicFlag=1 的本体，不会盯成贵一截的豪华版。
+#
+# edition 指定监控哪个版本，可选值：
+#   standard  本体（默认，不写就是它）
+#   deluxe    豪华版/终极版等加价版本
+#   other     其他衍生版（如「预购奖励」版，内容不同但原价与本体相同）
+#
+# 同一个 appid 可以写多条，分别盯不同版本、各设各的目标价。
+# 注意：同一 appid 的同一版本只能写一次。
 games:
   - appid: 1245620
     name: ELDEN RING
+    edition: standard
     target: 130
+
+  # 同一个游戏的豪华版，单独设目标价
+  - appid: 1245620
+    name: ELDEN RING
+    edition: deluxe
+    target: 180
+
   - appid: 730
     name: CS2
-    target: 55
+    target: 55          # 不写 edition 等价于 standard

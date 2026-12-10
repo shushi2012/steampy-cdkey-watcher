@@ -139,20 +139,33 @@ def cmd_test_mail(args: argparse.Namespace) -> int:
 
 def cmd_history(args: argparse.Namespace) -> int:
     """查本地采样到的 CDKey 历史价格。"""
+    from .api import EDITION_LABELS
     from .store import Store
 
     cfg = cfgmod.load(CONFIG_PATH)
-    by_appid = {g.appid: g for g in cfg.games}
+    by_key = {g.key: g for g in cfg.games}
 
-    targets: list[int] = []
+    # 待查列表：(appid, edition)
+    targets: list[tuple[int, str]] = []
     if args.appid:
-        targets = [int(args.appid)]
+        appid = int(args.appid)
+        if args.edition:
+            targets = [(appid, args.edition)]
+        else:
+            # 指定 appid 但没指定版本时，查该 appid 下所有有数据的版本
+            probe = Store(DATA_DIR / "watch.db")
+            try:
+                targets = [(a, e) for a, e in probe.all_targets() if a == appid]
+            finally:
+                probe.close()
+            if not targets:
+                targets = [(appid, "standard")]
     else:
-        store_probe = Store(DATA_DIR / "watch.db")
+        probe = Store(DATA_DIR / "watch.db")
         try:
-            targets = store_probe.all_appids()
+            targets = probe.all_targets()
         finally:
-            store_probe.close()
+            probe.close()
         if not targets:
             print("还没有任何采样数据。先启动监控：python -m steampy_watch run")
             return 1
@@ -160,18 +173,20 @@ def cmd_history(args: argparse.Namespace) -> int:
     store = Store(DATA_DIR / "watch.db")
     try:
         since = int(time.time()) - args.days * 86400 if args.days else 0
-        for appid in targets:
-            game = by_appid.get(appid)
+        for appid, edition in targets:
+            game = by_key.get(f"{appid}:{edition}")
+            ed_label = EDITION_LABELS.get(edition, edition)
             label = game.label if game else f"appid {appid}"
-            n, first_ts, last_ts = store.span(appid)
+
+            n, first_ts, last_ts = store.span(appid, edition)
             print("=" * 62)
-            print(f"{label}  (appid {appid})")
+            print(f"{label}  (appid {appid} · {ed_label})")
 
             if not n:
                 print("  暂无采样数据")
                 continue
 
-            lo, lo_ts = store.record_low(appid)
+            lo, lo_ts = store.record_low(appid, edition)
             span_days = (last_ts - first_ts) / 86400 if first_ts and last_ts else 0
             print(
                 f"  采样 {n} 条，覆盖 {span_days:.1f} 天"
@@ -189,7 +204,7 @@ def cmd_history(args: argparse.Namespace) -> int:
                 else:
                     print()
 
-            rows = store.daily_stats(appid, since)
+            rows = store.daily_stats(appid, since, edition)
             if not rows:
                 print(f"  近 {args.days} 天无数据")
                 continue
@@ -263,6 +278,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p_hist = sub.add_parser("history", help="查本地采样到的历史价格")
     p_hist.add_argument("appid", nargs="?", type=int, help="只查某个游戏（默认全部）")
+    p_hist.add_argument(
+        "edition",
+        nargs="?",
+        choices=["standard", "deluxe", "other"],
+        help="只查某个版本（默认该 appid 下所有版本）",
+    )
     p_hist.add_argument(
         "--days", type=int, default=30, help="统计最近多少天，默认 30；0 表示全部"
     )

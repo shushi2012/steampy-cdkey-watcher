@@ -81,16 +81,24 @@ def price_alert_body(
     all_low: Optional[float],
     url: str,
     steam_low: Optional[float] = None,
+    edition_label: str = "",
 ) -> tuple[str, str, str]:
-    """构造到价邮件的主题 / 纯文本 / HTML。"""
-    subject = f"【SteamPY到价】{name} ¥{price:.2f} ≤ ¥{target:.2f}"
+    """构造到价邮件的主题 / 纯文本 / HTML。
+
+    edition_label 用于区分本体与豪华版，例如「豪华版」。同一 appid 同时监控
+    多个版本时，主题里必须带上它，否则两封邮件看起来一模一样。
+    若游戏名里已经含该标签（如「某游戏 豪华版」），不再重复拼接。
+    """
+    need_tag = bool(edition_label) and edition_label != "本体" and edition_label not in name
+    tag = f"·{edition_label}" if need_tag else ""
+    subject = f"【SteamPY到价】{name}{tag} ¥{price:.2f} ≤ ¥{target:.2f}"
 
     def fmt(v: Optional[float]) -> str:
         return "—" if v is None else f"¥{v:.2f}"
 
     stock_txt = "未知" if stock is None else str(stock)
     text = (
-        f"{name}（appid {appid}）已到价\n\n"
+        f"{name}{tag}（appid {appid}）已到价\n\n"
         f"当前到手价：¥{price:.2f}\n"
         f"你的目标价：¥{target:.2f}\n"
         f"当前库存  ：{stock_txt}\n"
@@ -111,8 +119,8 @@ def price_alert_body(
     html_body = f"""<!DOCTYPE html>
 <html><body style="font-family:-apple-system,'Segoe UI',Roboto,sans-serif;background:#f6f7f9;padding:24px;">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:24px;">
-    <h2 style="margin:0 0 4px;font-size:20px;color:#1a1a1a;">{html.escape(name)} 已到价</h2>
-    <p style="margin:0 0 18px;color:#888;font-size:13px;">appid {appid} · SteamPY 国区 CDKey</p>
+    <h2 style="margin:0 0 4px;font-size:20px;color:#1a1a1a;">{html.escape(name)}{html.escape(tag)} 已到价</h2>
+    <p style="margin:0 0 18px;color:#888;font-size:13px;">appid {appid} · SteamPY 国区 CDKey{html.escape(" · " + edition_label) if edition_label else ""}</p>
     <table style="border-collapse:collapse;width:100%;font-size:14px;">
       {row("当前到手价", f"¥{price:.2f}", True)}
       {row("你的目标价", f"¥{target:.2f}")}
