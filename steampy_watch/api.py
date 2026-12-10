@@ -17,6 +17,7 @@ appid 类接口的**参数名**无法在无登录态下验证，因此这里做�
 from __future__ import annotations
 
 import json
+import logging
 import random
 import re
 import time
@@ -26,8 +27,15 @@ from typing import Any, Optional
 
 import requests
 
+log = logging.getLogger(__name__)
+
 BASE_URL = "https://steampy.com/xboot"
 HOME = "https://steampy.com"
+
+# 网络层失败的重试策略。站点偶发 read timeout，单次失败不该让整个游戏跳过一轮。
+# 只重试超时/连接中断/5xx；认证失效和业务错误不重试（重试无意义，只拖慢一轮）。
+NET_RETRIES = 3
+RETRY_BACKOFF = 1.5  # 秒，第 n 次重试前等 n * RETRY_BACKOFF
 
 # appid 参数名的候选写法，按可能性排序（实测站点用 appId）
 APPID_PARAM_CANDIDATES = ("appId", "appid", "appidList", "steamAppId", "gameAppid")
@@ -276,12 +284,48 @@ class Client:
         if hi > 0:
             time.sleep(random.uniform(lo, hi) / 1000.0)
 
-    def _get(self, path: str, params: dict, *, check_auth: bool = True) -> Any:
+    def _get(self, path: str, params: dict) -> Any:
+        """发 GET 请求，网络层错误自动重试。
+
+        超时和连接中断是常态（实测站点偶发 read timeout），单次失败不该
+        让整个游戏跳过一轮。这里只重试网络层异常；认证失效、业务错误
+        不重试——重试也没用，只会拖慢一轮的耗时。
+        """
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, NET_RETRIES + 1):
+            try:
+                return self._get_once(path, params)
+            except AuthError:
+                raise
+            except ApiError as exc:
+                last_exc = exc
+                # 只有网络层失败才重试，业务错误直接抛
+                if not getattr(exc, "retryable", False):
+                    raise
+                if attempt < NET_RETRIES:
+                    backoff = RETRY_BACKOFF * attempt
+                    log.debug(
+                        "%s 第 %d/%d 次失败（%s），%.1fs 后重试",
+                        path,
+                        attempt,
+                        NET_RETRIES,
+                        exc,
+                        backoff,
+                    )
+                    time.sleep(backoff)
+        assert last_exc is not None
+        raise last_exc
+
+    def _get_once(self, path: str, params: dict) -> Any:
         self._sleep()
         url = f"{BASE_URL}{path}"
         headers = {"accessToken": self._token, "APP_TOKEN": ""}
         try:
             resp = self.session.get(url, params=params, headers=headers, timeout=self._timeout)
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            err = ApiError(f"请求 {path} 失败：{exc}")
+            err.retryable = True  # type: ignore[attr-defined]
+            raise err from exc
         except requests.RequestException as exc:
             raise ApiError(f"请求 {path} 失败：{exc}") from exc
 
@@ -293,6 +337,11 @@ class Client:
 
         if resp.status_code == 401:
             raise AuthError("accessToken 已失效（HTTP 401）")
+
+        if resp.status_code >= 500:
+            err = ApiError(f"{path} 返回 HTTP {resp.status_code}（服务端错误）")
+            err.retryable = True  # type: ignore[attr-defined]
+            raise err
 
         if resp.status_code != 200:
             raise ApiError(f"{path} 返回 HTTP {resp.status_code}")
